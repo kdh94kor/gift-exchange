@@ -1,0 +1,23 @@
+{
+  "name": "year-end-gift-exchange",
+  "version": "1.0.0",
+  "description": "Real-time Year-End Gift Exchange Party Web App with camera gift capture, round table stage, and derangement-safe roulette draw",
+  "main": "server.js",
+  "license": "MIT",
+  "keywords": [
+    "gift-exchange",
+    "secret-santa",
+    "party-game",
+    "socketio",
+    "christmas",
+    "year-end"
+  ],
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "cors": "^2.8.5",
+    "express": "^4.18.2",
+    "socket.io": "^4.7.2"
+  }
+}

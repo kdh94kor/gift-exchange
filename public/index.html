@@ -1,0 +1,296 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>🎄 연말 선물교환식 파티 🎁</title>
+  <link rel="stylesheet" href="/css/style.css" />
+</head>
+<body>
+  <div id="snow-layer" aria-hidden="true"></div>
+  <canvas id="confetti-canvas" aria-hidden="true"></canvas>
+  <div id="reaction-layer" aria-hidden="true"></div>
+  <div id="toast-container" aria-live="polite"></div>
+
+  <header class="top-bar">
+    <div class="top-bar-left">
+      <span class="brand-badge">🎄 선물교환식</span>
+      <span id="room-code-badge" class="pill-badge">방: main</span>
+      <span id="player-count-badge" class="pill-badge">0명</span>
+    </div>
+    <div class="top-bar-right">
+      <button id="btn-share-link" class="icon-btn" type="button" title="단톡방 링크 공유">🔗 링크</button>
+      <button id="btn-mute" class="icon-btn" type="button" title="효과음 켜기/끄기">🔊</button>
+    </div>
+  </header>
+
+  <main class="app-shell">
+    <!-- 1. 입장 화면 (성별 + 이름) -->
+    <section id="screen-join" class="screen active">
+      <div class="hero-header">
+        <div class="hero-garland">✨ 🎄 🎁 ✨</div>
+        <h1>우리들의 연말 선물교환식</h1>
+        <p class="subtitle">캐릭터를 만들고 가져온 선물을 촬영해 주세요!</p>
+      </div>
+
+      <div class="card join-card">
+        <div id="join-preview-avatar" class="join-avatar-preview"></div>
+
+        <div class="form-group">
+          <label class="form-label">성별 선택</label>
+          <div class="gender-grid">
+            <button type="button" class="gender-option active" data-gender="male">
+              <span class="gender-emoji">👦</span>
+              <span class="gender-text">남자</span>
+            </button>
+            <button type="button" class="gender-option" data-gender="female">
+              <span class="gender-emoji">👧</span>
+              <span class="gender-text">여자</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label class="form-label" for="input-name">본인 이름</label>
+          <input
+            id="input-name"
+            type="text"
+            maxlength="12"
+            placeholder="단톡방에서 쓰는 이름 (예: 지민)"
+            autocomplete="off"
+          />
+        </div>
+
+        <button id="btn-join" class="btn btn-primary btn-lg" type="button">
+          🎉 파티 입장하기
+        </button>
+        <p id="join-error" class="error-text" hidden></p>
+      </div>
+    </section>
+
+    <!-- 2. 대기실 & 선물 촬영 화면 -->
+    <section id="screen-lobby" class="screen">
+      <div class="card gift-upload-card">
+        <div class="card-header-row">
+          <h2>📷 내 선물 촬영하기</h2>
+          <span id="my-gift-status" class="status-tag pending">촬영 필요</span>
+        </div>
+        <p class="helper-text">다른 사람들에게 내 선물 사진은 뽑힐 때까지 비밀이에요! 🤫</p>
+
+        <div id="gift-preview-wrap" class="gift-preview-wrap empty">
+          <img id="gift-preview-img" alt="내 선물 미리보기" hidden />
+          <div id="gift-preview-placeholder" class="gift-placeholder">
+            <span>🎁</span>
+            <p>가져온 선물을 촬영하거나<br />사진을 올려주세요</p>
+          </div>
+        </div>
+
+        <!-- 숨겨진 파일 인풋 (카메라 즉시 촬영 / 앨범 선택) -->
+        <input id="input-camera" type="file" accept="image/*" capture="environment" hidden />
+        <input id="input-album" type="file" accept="image/*" hidden />
+
+        <div class="camera-btn-row">
+          <button id="btn-open-camera" class="btn btn-accent" type="button">
+            📸 카메라로 촬영
+          </button>
+          <button id="btn-open-album" class="btn btn-secondary" type="button">
+            🖼️ 앨범에서 선택
+          </button>
+        </div>
+
+        <div class="form-group compact">
+          <input
+            id="input-gift-hint"
+            type="text"
+            maxlength="30"
+            placeholder="선물 한마디 / 힌트 (선택, 예: 겨울에 따뜻해요)"
+            autocomplete="off"
+          />
+        </div>
+
+        <button id="btn-submit-gift" class="btn btn-primary" type="button" disabled>
+          🎁 선물 등록 완료!
+        </button>
+      </div>
+
+      <div class="card participants-card">
+        <div class="card-header-row">
+          <h2>👥 참여자 준비 현황</h2>
+          <span id="ready-count-text" class="ready-count">0 / 0 완료</span>
+        </div>
+        <div id="lobby-participants-grid" class="participants-grid"></div>
+      </div>
+
+      <div id="host-lobby-controls" class="card host-card" hidden>
+        <label class="toggle-row">
+          <input id="chk-auto-start" type="checkbox" />
+          <span>모두 촬영 완료되면 자동으로 원형 테이블 시작</span>
+        </label>
+        <button id="btn-start-game" class="btn btn-gold btn-lg" type="button" disabled>
+          🎄 선물뽑기 시작하기!
+        </button>
+        <p id="start-hint-text" class="helper-text center"></p>
+      </div>
+
+      <div id="guest-lobby-wait" class="card wait-banner" hidden>
+        <p>방장이 선물뽑기를 시작할 때까지 잠시 기다려 주세요! 🎅</p>
+      </div>
+    </section>
+
+    <!-- 3. 원형 테이블 & 앞쪽 무대 화면 -->
+    <section id="screen-table" class="screen">
+      <div class="stage-banner">
+        <p id="table-banner-text">원형 테이블에 모두 모였어요! 뽑고 싶은 분이 <strong>저요저요!</strong>를 눌러주세요</p>
+      </div>
+
+      <div id="table-arena" class="table-arena">
+        <!-- 중앙 원형 테이블 -->
+        <div class="round-table">
+          <div class="table-cloth">
+            <div class="table-tree">🎄</div>
+            <div class="table-gift-pile">🎁 <span id="remaining-gifts-count">0</span>개 남음</div>
+          </div>
+        </div>
+
+        <!-- 테이블 앞쪽 작은 무대 -->
+        <div class="front-stage">
+          <div class="stage-spotlight"></div>
+          <div class="stage-platform">
+            <span class="stage-label">✨ STAGE ✨</span>
+          </div>
+        </div>
+
+        <!-- 참여자 캐릭터들 (JS에서 좌표 diff 업데이트로 이동 애니메이션 유지) -->
+        <div id="table-seats" class="table-seats"></div>
+      </div>
+
+      <div class="bottom-action-panel">
+        <button id="btn-volunteer" class="btn btn-volunteer btn-lg" type="button" hidden>
+          🙋 저요저요! (내가 뽑을래요!)
+        </button>
+        <div id="already-drawn-note" class="status-banner" hidden>
+          🎁 이미 선물을 뽑았어요! 친구들을 응원해 주세요!
+        </div>
+        <div id="walking-note" class="status-banner highlight" hidden>
+          🚶 무대 앞으로 이동 중이에요... 두근두근!
+        </div>
+        <div class="emoji-bar" data-reaction-bar>
+          <button type="button" class="emoji-btn" data-emoji="👏">👏</button>
+          <button type="button" class="emoji-btn" data-emoji="🎉">🎉</button>
+          <button type="button" class="emoji-btn" data-emoji="🔥">🔥</button>
+          <button type="button" class="emoji-btn" data-emoji="🎁">🎁</button>
+          <button type="button" class="emoji-btn" data-emoji="😂">😂</button>
+          <button type="button" class="emoji-btn" data-emoji="❤️">❤️</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- 4. 선물 뽑기 무대 화면 (전원 동기화) -->
+    <section id="screen-draw" class="screen">
+      <div class="draw-header">
+        <span id="draw-progress-badge" class="pill-badge gold">1 / 1번째 뽑기</span>
+        <h2 id="draw-title" class="draw-title">무대 위 주인공!</h2>
+      </div>
+
+      <div class="stage-backdrop">
+        <div class="stage-lights" aria-hidden="true">
+          <span class="bulb"></span><span class="bulb"></span><span class="bulb"></span>
+          <span class="bulb"></span><span class="bulb"></span><span class="bulb"></span>
+          <span class="bulb"></span><span class="bulb"></span>
+        </div>
+
+        <!-- 랜덤 뽑기 릴 (draw_ready / spinning) -->
+        <div id="roulette-box" class="roulette-box">
+          <div class="roulette-pointer left">▶</div>
+          <div class="roulette-viewport">
+            <div id="roulette-cover" class="roulette-cover">
+              <span class="mystery-icon">🎁</span>
+              <p>누구의 선물이 나올까요?</p>
+            </div>
+            <img id="roulette-img" class="roulette-img" alt="랜덤 선물" hidden />
+          </div>
+          <div class="roulette-pointer right">◀</div>
+        </div>
+
+        <!-- 무대 위 캐릭터 (draw_ready / spinning) -->
+        <div id="stage-character-area" class="stage-character-area"></div>
+
+        <!-- 뽑기 완료 축하 세리머니 (celebrating) -->
+        <div id="celebrate-box" class="celebrate-box" hidden>
+          <div class="thanks-bubble">감사합니다!!!</div>
+          <div class="held-gift-frame">
+            <img id="celebrate-gift-img" alt="뽑은 선물" />
+          </div>
+          <div id="celebrate-character-area" class="celebrate-character-area"></div>
+          <div class="winner-caption">
+            <span id="celebrate-owner-name" class="winner-owner">🎁 OOO님의 선물!</span>
+            <p id="celebrate-gift-hint" class="winner-hint" hidden></p>
+          </div>
+        </div>
+      </div>
+
+      <div class="bottom-action-panel">
+        <button id="btn-spin" class="btn btn-gold btn-lg" type="button" hidden>
+          🎲 선물 뽑기!
+        </button>
+        <button id="btn-finish-turn" class="btn btn-primary btn-lg" type="button" hidden>
+          ✨ 다음 사람 차례로! (테이블로)
+        </button>
+        <div id="draw-wait-note" class="status-banner" hidden>
+          무대 위 주인공이 뽑기를 준비하고 있어요!
+        </div>
+        <div class="emoji-bar" data-reaction-bar>
+          <button type="button" class="emoji-btn" data-emoji="👏">👏</button>
+          <button type="button" class="emoji-btn" data-emoji="🎉">🎉</button>
+          <button type="button" class="emoji-btn" data-emoji="🔥">🔥</button>
+          <button type="button" class="emoji-btn" data-emoji="🎁">🎁</button>
+          <button type="button" class="emoji-btn" data-emoji="😂">😂</button>
+          <button type="button" class="emoji-btn" data-emoji="❤️">❤️</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- 5. 전체 완료 결과 화면 -->
+    <section id="screen-finished" class="screen">
+      <div class="hero-header compact">
+        <div class="hero-garland">🎉 🎄 🎁 🎉</div>
+        <h1>모두 선물 교환 완료!</h1>
+        <p class="subtitle">모두 행복한 연말 보내세요! 메리 크리스마스 ✨</p>
+      </div>
+
+      <div id="finished-results-list" class="results-grid"></div>
+
+      <div class="bottom-action-panel">
+        <button id="btn-reset-game" class="btn btn-gold btn-lg" type="button" hidden>
+          🔄 새 선물교환식 시작하기
+        </button>
+        <p id="finished-guest-note" class="helper-text center" hidden>
+          방장이 새 게임을 시작하면 다시 참여할 수 있어요!
+        </p>
+      </div>
+    </section>
+  </main>
+
+  <!-- 단톡방 링크 공유 모달 -->
+  <div id="modal-share" class="modal-backdrop" hidden>
+    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="share-modal-title">
+      <div class="modal-header">
+        <h3 id="share-modal-title">🔗 단톡방에 링크 공유하기</h3>
+        <button id="btn-close-share" class="modal-close" type="button" aria-label="닫기">✕</button>
+      </div>
+      <div class="modal-body">
+        <p class="helper-text">아래 링크를 복사해서 단톡방에 올리면 친구들이 바로 입장할 수 있어요!</p>
+        <div class="share-url-box">
+          <input id="input-share-url" type="text" readonly />
+        </div>
+        <button id="btn-copy-url" class="btn btn-primary" type="button">📋 링크 복사하기</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script src="/js/sound.js"></script>
+  <script src="/js/characters.js"></script>
+  <script src="/js/app.js"></script>
+</body>
+</html>
