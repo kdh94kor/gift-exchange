@@ -468,6 +468,19 @@
 
   let celebratedSpinKey = null;
 
+  function resetDrawStageUI() {
+    celebratedSpinKey = null;
+    els.celebrateBox.hidden = true;
+    els.celebrateGiftImg.removeAttribute('src');
+    els.celebrateCharacterArea.innerHTML = '';
+    els.celebrateOwnerName.textContent = '';
+    els.celebrateGiftHint.textContent = '';
+    els.celebrateGiftHint.hidden = true;
+    els.rouletteImg.removeAttribute('src');
+    els.rouletteImg.hidden = true;
+    els.rouletteCover.hidden = false;
+  }
+
   function renderDrawStage(state) {
     const drawer = state.participants.find((p) => p.id === state.activeDrawerId);
     const totalCount = state.participants.length;
@@ -482,14 +495,10 @@
 
     if (state.phase === 'draw_ready') {
       stopSpinAnimation();
-      celebratedSpinKey = null;
+      resetDrawStageUI();
       els.rouletteBox.hidden = false;
       els.stageCharacterArea.hidden = false;
       els.stageCharacterArea.classList.remove('nervous');
-      els.celebrateBox.hidden = true;
-
-      els.rouletteCover.hidden = false;
-      els.rouletteImg.hidden = true;
 
       if (drawer) {
         els.stageCharacterArea.innerHTML = window.Characters.renderCharacterHTML({
@@ -614,10 +623,12 @@
 
     if (state.phase === 'lobby') {
       stopSpinAnimation();
+      resetDrawStageUI();
       showScreen('lobby');
       renderLobby(state);
     } else if (state.phase === 'table' || state.phase === 'walking_to_stage') {
       stopSpinAnimation();
+      resetDrawStageUI();
       showScreen('table');
       renderTableArena(state);
     } else if (

@@ -20,6 +20,10 @@
   -webkit-tap-highlight-color: transparent;
 }
 
+[hidden] {
+  display: none !important;
+}
+
 html,
 body {
   margin: 0;
@@ -944,7 +948,16 @@ input[type='text']:focus {
   font-size: 3.6rem;
   display: block;
   margin-bottom: 8px;
-  animation: charHop 0.8s ease-in-out infinite alternate;
+  animation: mysteryBounce 0.8s ease-in-out infinite alternate;
+}
+
+@keyframes mysteryBounce {
+  from {
+    transform: translateY(0);
+  }
+  to {
+    transform: translateY(-8px);
+  }
 }
 
 .roulette-cover p {
