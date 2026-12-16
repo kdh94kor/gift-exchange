@@ -10,6 +10,7 @@
   let selectedGender = 'male';
   let pendingPhotoDataUrl = null;
   let latestRoomState = null;
+  let lastRenderedPhase = null;
 
   // Spin animation tracking so state refreshes don't restart an active spin
   let activeSpinStartedAt = null;
@@ -83,6 +84,7 @@
     celebrateGiftHint: document.getElementById('celebrate-gift-hint'),
     btnSpin: document.getElementById('btn-spin'),
     btnFinishTurn: document.getElementById('btn-finish-turn'),
+    btnCancelTurn: document.getElementById('btn-cancel-turn'),
     drawWaitNote: document.getElementById('draw-wait-note'),
 
     // Finished
@@ -290,6 +292,14 @@
     } else {
       els.myGiftStatus.textContent = '촬영 필요';
       els.myGiftStatus.className = 'status-tag pending';
+      if (!pendingPhotoDataUrl) {
+        els.giftPreviewImg.removeAttribute('src');
+        els.giftPreviewImg.hidden = true;
+        els.giftPreviewPlaceholder.hidden = false;
+        els.giftPreviewWrap.classList.add('empty');
+        els.btnSubmitGift.disabled = true;
+        els.btnSubmitGift.textContent = '🎁 선물 등록 완료!';
+      }
     }
 
     els.lobbyParticipantsGrid.innerHTML = state.participants
@@ -308,7 +318,7 @@
             })}
             <div class="tile-name">${escapeHtml(p.name)}${p.id === state.hostId ? ' 👑' : ''}</div>
             <span class="tile-badge ${p.hasGift ? 'ready' : 'waiting'}">
-              ${p.hasGift ? '🎁 준비완료' : '📷 촬영중'}
+              ${p.hasGift ? '🎁 준비완료' : '📷 촬영중'}${p.online ? '' : ' (오프라인)'}
             </span>
           </div>
         `;
@@ -324,11 +334,12 @@
       if (totalCount < 2) {
         els.startHintText.textContent = '최소 2명 이상 모여야 시작할 수 있어요!';
       } else if (!state.canStart) {
-        const pendingNames = state.participants
-          .filter((p) => !p.hasGift)
-          .map((p) => p.name)
-          .join(', ');
-        els.startHintText.textContent = `아직 촬영 중: ${pendingNames}`;
+        const pending = state.participants.filter((p) => !p.hasGift);
+        const pendingNames = pending.map((p) => p.name).join(', ');
+        const hasOfflinePending = pending.some((p) => !p.online);
+        els.startHintText.textContent = hasOfflinePending
+          ? `아직 촬영 중: ${pendingNames} (오프라인 인원은 ✕ 버튼으로 내보낼 수 있어요)`
+          : `아직 촬영 중: ${pendingNames}`;
       } else {
         els.startHintText.textContent = '모두 촬영 완료! 원형 테이블로 모일 수 있어요 🎉';
       }
@@ -512,6 +523,7 @@
 
       els.btnSpin.hidden = !(isMyTurn || isHost);
       els.btnFinishTurn.hidden = true;
+      els.btnCancelTurn.hidden = !(isHost && (!isMyTurn || (drawer && !drawer.online)));
       els.drawWaitNote.hidden = isMyTurn || isHost;
       els.drawWaitNote.textContent = `${drawer ? drawer.name : '주인공'}님이 뽑기 버튼을 누르길 기다리는 중...`;
     } else if (state.phase === 'spinning') {
@@ -532,6 +544,7 @@
 
       els.btnSpin.hidden = true;
       els.btnFinishTurn.hidden = true;
+      els.btnCancelTurn.hidden = true;
       els.drawWaitNote.hidden = false;
       els.drawWaitNote.textContent = '두근두근... 어떤 선물이 뽑힐까요?! 🎁';
 
@@ -574,6 +587,7 @@
       const remaining = state.participants.filter((p) => !p.hasDrawn).length;
       els.btnSpin.hidden = true;
       els.btnFinishTurn.hidden = !(isMyTurn || isHost);
+      els.btnCancelTurn.hidden = true;
       els.btnFinishTurn.textContent =
         remaining === 0 ? '🎉 전체 선물교환 결과 보기!' : '✨ 다음 사람 차례로! (테이블로)';
       els.drawWaitNote.hidden = isMyTurn || isHost;
@@ -610,13 +624,37 @@
       .join('');
   }
 
+  function resetLobbyGiftUI() {
+    pendingPhotoDataUrl = null;
+    els.giftPreviewImg.removeAttribute('src');
+    els.giftPreviewImg.hidden = true;
+    els.giftPreviewPlaceholder.hidden = false;
+    els.giftPreviewWrap.classList.add('empty');
+    els.inputGiftHint.value = '';
+    els.inputCamera.value = '';
+    els.inputAlbum.value = '';
+    els.btnSubmitGift.disabled = true;
+    els.btnSubmitGift.textContent = '🎁 선물 등록 완료!';
+  }
+
   function renderState(state) {
+    const prevPhase = lastRenderedPhase;
     latestRoomState = state;
     els.roomCodeBadge.textContent = `방: ${state.roomId}`;
     els.playerCountBadge.textContent = `${state.participants.length}명`;
 
+    // Spectators can join properly when the host resets back to the lobby
+    if (state.phase === 'lobby' && isSpectator && !myParticipantId) {
+      isSpectator = false;
+      lastRenderedPhase = state.phase;
+      showScreen('join');
+      showToast('새 게임이 시작되었어요! 이름과 성별을 입력해 참여하세요 🎉');
+      return;
+    }
+
     // If not yet joined (and not spectator), stay on join screen
     if (!myParticipantId && !isSpectator) {
+      lastRenderedPhase = state.phase;
       showScreen('join');
       return;
     }
@@ -624,6 +662,9 @@
     if (state.phase === 'lobby') {
       stopSpinAnimation();
       resetDrawStageUI();
+      if (prevPhase && prevPhase !== 'lobby') {
+        resetLobbyGiftUI();
+      }
       showScreen('lobby');
       renderLobby(state);
     } else if (state.phase === 'table' || state.phase === 'walking_to_stage') {
@@ -642,6 +683,7 @@
       showScreen('finished');
       renderFinished(state);
     }
+    lastRenderedPhase = state.phase;
   }
 
   // Event listeners
@@ -786,15 +828,18 @@
     socket.emit('draw:finishTurn');
   });
 
+  els.btnCancelTurn.addEventListener('click', () => {
+    window.Sound.unlock();
+    window.Sound.playPop();
+    socket.emit('draw:cancelTurn', {}, (res) => {
+      if (res && !res.ok && res.error) showToast(res.error);
+    });
+  });
+
   els.btnResetGame.addEventListener('click', () => {
     window.Sound.unlock();
     window.Sound.playPop();
-    pendingPhotoDataUrl = null;
-    els.giftPreviewImg.hidden = true;
-    els.giftPreviewPlaceholder.hidden = false;
-    els.giftPreviewWrap.classList.add('empty');
-    els.inputGiftHint.value = '';
-    els.btnSubmitGift.disabled = true;
+    resetLobbyGiftUI();
     socket.emit('game:reset');
   });
 
@@ -850,6 +895,10 @@
 
   socket.on('reaction:burst', ({ emoji, senderName }) => {
     spawnFloatingReaction(emoji, senderName);
+  });
+
+  socket.on('room:notice', ({ message }) => {
+    if (message) showToast(message);
   });
 
   socket.on('session:kicked', ({ message }) => {

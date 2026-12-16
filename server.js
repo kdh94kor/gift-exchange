@@ -10,6 +10,7 @@ const PORT = process.env.PORT || 3001;
 const WALK_TO_STAGE_MS = 1200;
 const SPIN_DURATION_MS = 4500;
 const SPIN_COMPLETE_BUFFER_MS = 4600;
+const DRAWER_DISCONNECT_GRACE_MS = 10000;
 
 const app = express();
 app.use(cors());
@@ -390,6 +391,25 @@ io.on('connection', (socket) => {
     broadcastRoomState(room);
   });
 
+  socket.on('draw:cancelTurn', (_payload, ack) => {
+    const respond = typeof ack === 'function' ? ack : () => {};
+    const room = rooms.get(socket.data.roomId);
+    const pid = socket.data.participantId;
+    if (!room || !pid || room.hostId !== pid) {
+      return respond({ ok: false, error: '방장만 테이블로 돌려보낼 수 있습니다.' });
+    }
+    if (room.phase !== 'draw_ready' && room.phase !== 'walking_to_stage') {
+      return respond({ ok: false });
+    }
+
+    room.phase = 'table';
+    room.activeDrawerId = null;
+    room.currentSpin = null;
+    respond({ ok: true });
+    io.to(room.id).emit('room:notice', { message: '방장이 테이블로 돌아가기를 진행했습니다.' });
+    broadcastRoomState(room);
+  });
+
   socket.on('reaction:send', (payload = {}) => {
     const room = rooms.get(socket.data.roomId);
     const pid = socket.data.participantId;
@@ -429,6 +449,29 @@ io.on('connection', (socket) => {
       participant.online = false;
       reassignHostIfNeeded(room);
       broadcastRoomState(room);
+
+      if (
+        room.activeDrawerId === pid &&
+        (room.phase === 'walking_to_stage' || room.phase === 'draw_ready')
+      ) {
+        scheduleRoomTimer(room, () => {
+          const target = room.participants.get(pid);
+          if (
+            target &&
+            !target.online &&
+            room.activeDrawerId === pid &&
+            room.phase === 'draw_ready'
+          ) {
+            room.phase = 'table';
+            room.activeDrawerId = null;
+            room.currentSpin = null;
+            io.to(room.id).emit('room:notice', {
+              message: `${target.name}님의 연결이 끊어져 테이블로 돌아갑니다.`
+            });
+            broadcastRoomState(room);
+          }
+        }, DRAWER_DISCONNECT_GRACE_MS);
+      }
     }
   });
 });
