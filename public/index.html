@@ -15,7 +15,7 @@
   <header class="top-bar">
     <div class="top-bar-left">
       <span class="brand-badge">🎄 선물교환식</span>
-      <span id="room-code-badge" class="pill-badge">방: main</span>
+      <span id="room-code-badge" class="pill-badge">대기 중</span>
       <span id="player-count-badge" class="pill-badge">0명</span>
     </div>
     <div class="top-bar-right">
@@ -34,7 +34,27 @@
       </div>
 
       <div class="card join-card">
+        <div class="mode-tabs" role="tablist">
+          <button type="button" class="mode-tab active" data-mode="create">👑 방 만들기 (방장)</button>
+          <button type="button" class="mode-tab" data-mode="join">🎟️ 방 참여하기</button>
+        </div>
+
         <div id="join-preview-avatar" class="join-avatar-preview"></div>
+
+        <div class="form-group">
+          <label id="room-code-label" class="form-label" for="input-room-code">방 코드 정하기</label>
+          <div class="room-code-row">
+            <input
+              id="input-room-code"
+              type="text"
+              maxlength="20"
+              placeholder="영문/숫자 3~20자 (예: party2026)"
+              autocomplete="off"
+            />
+            <button id="btn-random-code" class="btn-mini" type="button">🎲 랜덤</button>
+          </div>
+          <p id="room-code-hint" class="helper-text compact-hint">단톡방에 공유할 고유 방 코드를 입력하세요 (중복 불가)</p>
+        </div>
 
         <div class="form-group">
           <label class="form-label">성별 선택</label>

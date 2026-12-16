@@ -3,9 +3,12 @@
   const STORAGE_KEY = 'year_end_gift_exchange_session_v1';
 
   const params = new URLSearchParams(window.location.search);
-  const roomId = (params.get('room') || 'main').replace(/[^a-zA-Z0-9_-]/g, '') || 'main';
+  const urlRoomRaw = (params.get('room') || '').trim().replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 20);
+  let roomId = urlRoomRaw || '';
 
+  let joinMode = urlRoomRaw ? 'join' : 'create';
   let myParticipantId = null;
+  let reconnectToken = null;
   let isSpectator = false;
   let selectedGender = 'male';
   let pendingPhotoDataUrl = null;
@@ -37,6 +40,11 @@
     snowLayer: document.getElementById('snow-layer'),
 
     // Join
+    modeTabs: document.querySelectorAll('.mode-tab'),
+    roomCodeLabel: document.getElementById('room-code-label'),
+    inputRoomCode: document.getElementById('input-room-code'),
+    btnRandomCode: document.getElementById('btn-random-code'),
+    roomCodeHint: document.getElementById('room-code-hint'),
     joinPreviewAvatar: document.getElementById('join-preview-avatar'),
     genderButtons: document.querySelectorAll('.gender-option'),
     inputName: document.getElementById('input-name'),
@@ -686,7 +694,57 @@
     lastRenderedPhase = state.phase;
   }
 
+  function generateRandomRoomCode() {
+    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    let code = 'PARTY';
+    for (let i = 0; i < 4; i++) {
+      code += chars[Math.floor(Math.random() * chars.length)];
+    }
+    return code;
+  }
+
+  function updateJoinModeUI() {
+    els.modeTabs.forEach((tab) => {
+      tab.classList.toggle('active', tab.dataset.mode === joinMode);
+    });
+    if (joinMode === 'create') {
+      els.roomCodeLabel.textContent = '방 코드 정하기';
+      els.roomCodeHint.textContent = '단톡방에 공유할 고유 방 코드를 입력하세요 (영문/숫자 3~20자, 중복 불가)';
+      els.btnRandomCode.hidden = false;
+      els.btnJoin.textContent = '👑 방 만들고 입장하기';
+    } else {
+      els.roomCodeLabel.textContent = '참여할 방 코드';
+      els.roomCodeHint.textContent = '방장에게 받은 방 코드를 입력하세요';
+      els.btnRandomCode.hidden = true;
+      els.btnJoin.textContent = '🎉 파티 입장하기';
+    }
+  }
+
+  function syncUrlRoomParam(code) {
+    if (!code) return;
+    const url = new URL(window.location.href);
+    url.searchParams.set('room', code);
+    window.history.replaceState(null, '', url.toString());
+  }
+
   // Event listeners
+  els.modeTabs.forEach((tab) => {
+    tab.addEventListener('click', () => {
+      window.Sound.unlock();
+      window.Sound.playPop();
+      joinMode = tab.dataset.mode === 'join' ? 'join' : 'create';
+      els.joinError.hidden = true;
+      updateJoinModeUI();
+    });
+  });
+
+  els.btnRandomCode.addEventListener('click', () => {
+    window.Sound.unlock();
+    window.Sound.playPop();
+    els.inputRoomCode.value = generateRandomRoomCode();
+    els.joinError.hidden = true;
+  });
+
   els.genderButtons.forEach((btn) => {
     btn.addEventListener('click', () => {
       window.Sound.unlock();
@@ -697,45 +755,87 @@
     });
   });
 
+  function handleSessionSuccess(res, payload) {
+    els.joinError.hidden = true;
+    roomId = res.roomId;
+    myParticipantId = res.participantId;
+    reconnectToken = res.reconnectToken || reconnectToken || null;
+    isSpectator = Boolean(res.isSpectator);
+    syncUrlRoomParam(res.roomId);
+    els.roomCodeBadge.textContent = `방: ${res.roomId}`;
+
+    saveSession({
+      roomId: res.roomId,
+      participantId: res.participantId,
+      reconnectToken,
+      name: payload.name,
+      gender: payload.gender
+    });
+    if (isSpectator) {
+      showToast('이미 진행 중인 파티라 구경 모드로 입장했어요!');
+    }
+    if (latestRoomState) {
+      renderState(latestRoomState);
+    }
+  }
+
+  function attemptCreate(payload) {
+    socket.emit('room:create', payload, (res) => {
+      if (!res || !res.ok) {
+        els.joinError.textContent = (res && res.error) || '방 생성에 실패했습니다.';
+        els.joinError.hidden = false;
+        return;
+      }
+      handleSessionSuccess(res, payload);
+    });
+  }
+
   function attemptJoin(payload) {
     socket.emit('room:join', payload, (res) => {
       if (!res || !res.ok) {
+        if (res && res.clearSession) {
+          sessionStorage.removeItem(STORAGE_KEY);
+          myParticipantId = null;
+          reconnectToken = null;
+        }
         els.joinError.textContent = (res && res.error) || '입장에 실패했습니다.';
         els.joinError.hidden = false;
         return;
       }
-      els.joinError.hidden = true;
-      myParticipantId = res.participantId;
-      isSpectator = Boolean(res.isSpectator);
-      saveSession({
-        roomId: res.roomId,
-        participantId: res.participantId,
-        name: payload.name,
-        gender: payload.gender
-      });
-      if (isSpectator) {
-        showToast('이미 진행 중인 파티라 구경 모드로 입장했어요!');
-      }
-      if (latestRoomState) {
-        renderState(latestRoomState);
-      }
+      handleSessionSuccess(res, payload);
     });
   }
 
   els.btnJoin.addEventListener('click', () => {
     window.Sound.unlock();
     window.Sound.playPop();
+    const rawCode = els.inputRoomCode.value.trim();
     const name = els.inputName.value.trim();
+
+    if (!/^[a-zA-Z0-9_-]{3,20}$/.test(rawCode)) {
+      els.joinError.textContent = '방 코드는 영문, 숫자, -, _ 조합 3~20자로 입력해주세요!';
+      els.joinError.hidden = false;
+      return;
+    }
     if (!name) {
       els.joinError.textContent = '본인 이름을 입력해주세요!';
       els.joinError.hidden = false;
       return;
     }
-    attemptJoin({
-      roomId,
-      name,
-      gender: selectedGender
-    });
+
+    if (joinMode === 'create') {
+      attemptCreate({
+        roomCode: rawCode,
+        name,
+        gender: selectedGender
+      });
+    } else {
+      attemptJoin({
+        roomId: rawCode,
+        name,
+        gender: selectedGender
+      });
+    }
   });
 
   els.inputName.addEventListener('keydown', (e) => {
@@ -903,6 +1003,7 @@
 
   socket.on('session:kicked', ({ message }) => {
     myParticipantId = null;
+    reconnectToken = null;
     isSpectator = false;
     sessionStorage.removeItem(STORAGE_KEY);
     showToast(message || '방에서 내보내졌습니다.');
@@ -911,10 +1012,12 @@
 
   socket.on('connect', () => {
     const saved = loadSession();
-    if (saved && saved.roomId === roomId && saved.participantId) {
+    const targetRoom = roomId || (saved && saved.roomId);
+    if (saved && targetRoom && saved.roomId === targetRoom && saved.participantId && saved.reconnectToken) {
       attemptJoin({
         roomId: saved.roomId,
         participantId: saved.participantId,
+        reconnectToken: saved.reconnectToken,
         name: saved.name,
         gender: saved.gender
       });
@@ -924,5 +1027,12 @@
   // Boot
   initSnowfall();
   renderJoinPreview();
-  els.roomCodeBadge.textContent = `방: ${roomId}`;
+  if (roomId) {
+    els.inputRoomCode.value = roomId;
+    els.roomCodeBadge.textContent = `방: ${roomId}`;
+  } else {
+    els.inputRoomCode.value = generateRandomRoomCode();
+    els.roomCodeBadge.textContent = '대기 중';
+  }
+  updateJoinModeUI();
 })();

@@ -344,6 +344,66 @@ input[type='text']:focus {
   margin: 4px 0 12px;
 }
 
+.mode-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-bottom: 14px;
+  padding: 4px;
+  border-radius: 16px;
+  background: rgba(15, 9, 22, 0.55);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.mode-tab {
+  border: none;
+  border-radius: 12px;
+  padding: 10px 8px;
+  background: transparent;
+  color: var(--text-sub);
+  font-size: 0.88rem;
+  font-weight: 800;
+  cursor: pointer;
+  transition: all 0.18s ease;
+}
+
+.mode-tab.active {
+  background: linear-gradient(135deg, var(--gold) 0%, var(--gold-deep) 100%);
+  color: #24130b;
+  box-shadow: 0 4px 12px rgba(255, 209, 102, 0.25);
+}
+
+.room-code-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.room-code-row input {
+  flex: 1;
+}
+
+.btn-mini {
+  flex-shrink: 0;
+  border: 1px solid rgba(255, 209, 102, 0.45);
+  background: rgba(255, 209, 102, 0.16);
+  color: var(--gold);
+  border-radius: 14px;
+  padding: 13px 12px;
+  font-size: 0.86rem;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.btn-mini:active {
+  transform: scale(0.95);
+}
+
+.compact-hint {
+  margin: 2px 0 0;
+  font-size: 0.78rem;
+}
+
 .gender-grid {
   display: grid;
   grid-template-columns: 1fr 1fr;

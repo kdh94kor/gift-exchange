@@ -11,8 +11,19 @@ const WALK_TO_STAGE_MS = 1200;
 const SPIN_DURATION_MS = 4500;
 const SPIN_COMPLETE_BUFFER_MS = 4600;
 const DRAWER_DISCONNECT_GRACE_MS = 10000;
+const MAX_ROOMS = 200;
+const MAX_PARTICIPANTS_PER_ROOM = 30;
+const ROOM_CLEANUP_INTERVAL_MS = 10 * 60 * 1000;
+const ROOM_IDLE_TTL_MS = 3 * 60 * 60 * 1000;
 
 const app = express();
+app.disable('x-powered-by');
+app.use((_req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader('Referrer-Policy', 'no-referrer');
+  next();
+});
 app.use(cors());
 app.use(express.static(path.join(__dirname, 'public')));
 
@@ -22,21 +33,57 @@ app.get('/health', (_req, res) => {
 
 const server = http.createServer(app);
 const io = new Server(server, {
-  maxHttpBufferSize: 5e6,
+  maxHttpBufferSize: 2e6,
   cors: { origin: '*' }
 });
 
 const rooms = new Map();
 
-function getOrCreateRoom(roomId) {
-  const id = giftLogic.sanitizeRoomId(roomId);
-  let room = rooms.get(id);
-  if (!room) {
-    room = giftLogic.createRoom(id);
-    rooms.set(id, room);
+function isPlainObject(val) {
+  return Boolean(val) && typeof val === 'object' && !Array.isArray(val);
+}
+
+function allowRate(socket, key, maxCount, windowMs) {
+  if (!socket.data._rates) socket.data._rates = new Map();
+  const now = Date.now();
+  const timestamps = (socket.data._rates.get(key) || []).filter((ts) => now - ts < windowMs);
+  if (timestamps.length >= maxCount) {
+    socket.data._rates.set(key, timestamps);
+    return false;
   }
+  timestamps.push(now);
+  socket.data._rates.set(key, timestamps);
+  return true;
+}
+
+function touchRoom(room) {
+  if (room) room.lastActivityAt = Date.now();
+}
+
+function createUniqueRoom(roomId) {
+  const room = giftLogic.createRoom(roomId);
+  room.lastActivityAt = Date.now();
+  rooms.set(roomId, room);
   return room;
 }
+
+setInterval(() => {
+  const now = Date.now();
+  for (const [id, room] of rooms.entries()) {
+    let anyOnline = false;
+    for (const p of room.participants.values()) {
+      if (p.online) {
+        anyOnline = true;
+        break;
+      }
+    }
+    const idleMs = now - (room.lastActivityAt || 0);
+    if (!anyOnline && idleMs > ROOM_IDLE_TTL_MS) {
+      clearRoomTimers(room);
+      rooms.delete(id);
+    }
+  }
+}, ROOM_CLEANUP_INTERVAL_MS).unref();
 
 function scheduleRoomTimer(room, fn, delayMs) {
   const timer = setTimeout(() => {
@@ -98,48 +145,146 @@ function reassignHostIfNeeded(room) {
 }
 
 io.on('connection', (socket) => {
-  socket.on('room:join', (payload = {}, ack) => {
+  socket.on('room:create', (payload, ack) => {
     const respond = typeof ack === 'function' ? ack : () => {};
+    if (!allowRate(socket, 'room_auth', 10, 10000)) {
+      return respond({ ok: false, error: '요청이 너무 많습니다. 잠시 후 다시 시도해주세요.' });
+    }
+    if (!isPlainObject(payload)) {
+      return respond({ ok: false, error: '잘못된 요청입니다.' });
+    }
+
+    const roomCode = giftLogic.sanitizeCustomRoomCode(payload.roomCode);
+    if (!roomCode) {
+      return respond({
+        ok: false,
+        error: '방 코드는 영문, 숫자, -, _ 조합으로 3~20자여야 합니다.'
+      });
+    }
+
+    const cleanName = giftLogic.sanitizeName(payload.name);
+    if (!cleanName) {
+      return respond({ ok: false, error: '방장 이름을 입력해주세요.' });
+    }
+
+    if (rooms.has(roomCode)) {
+      return respond({
+        ok: false,
+        error: '이미 사용 중인 방 코드입니다. 다른 코드를 입력해주세요.'
+      });
+    }
+
+    if (rooms.size >= MAX_ROOMS) {
+      return respond({
+        ok: false,
+        error: '현재 생성 가능한 방 수를 초과했습니다. 잠시 후 다시 시도해주세요.'
+      });
+    }
+
+    if (socket.data.roomId) {
+      socket.leave(socket.data.roomId);
+    }
+
+    const room = createUniqueRoom(roomCode);
+    const cleanGender = giftLogic.sanitizeGender(payload.gender);
+    const newId = crypto.randomUUID ? crypto.randomUUID() : crypto.randomBytes(12).toString('hex');
+    const reconnectToken = crypto.randomBytes(16).toString('hex');
+
+    const hostParticipant = {
+      id: newId,
+      reconnectToken,
+      socketId: socket.id,
+      name: cleanName,
+      gender: cleanGender,
+      colorIndex: 0,
+      accessoryIndex: 0,
+      online: true,
+      giftPhoto: null,
+      giftHint: '',
+      hasDrawn: false,
+      receivedGiftOwnerId: null,
+      seatIndex: 0
+    };
+
+    room.participants.set(hostParticipant.id, hostParticipant);
+    room.hostId = hostParticipant.id;
+
+    socket.join(room.id);
+    socket.data.roomId = room.id;
+    socket.data.participantId = hostParticipant.id;
+    socket.data.isSpectator = false;
+
+    const joinInfo = {
+      ok: true,
+      roomId: room.id,
+      participantId: hostParticipant.id,
+      reconnectToken,
+      isSpectator: false
+    };
+    socket.emit('session:joined', joinInfo);
+    respond(joinInfo);
+    broadcastRoomState(room);
+  });
+
+  socket.on('room:join', (payload, ack) => {
+    const respond = typeof ack === 'function' ? ack : () => {};
+    if (!allowRate(socket, 'room_auth', 12, 10000)) {
+      return respond({ ok: false, error: '요청이 너무 많습니다. 잠시 후 다시 시도해주세요.' });
+    }
+    if (!isPlainObject(payload)) {
+      return respond({ ok: false, error: '잘못된 요청입니다.' });
+    }
+
     const roomId = giftLogic.sanitizeRoomId(payload.roomId);
-    const room = getOrCreateRoom(roomId);
+    if (!roomId) {
+      return respond({ ok: false, error: '방 코드를 입력해주세요.' });
+    }
+
+    const room = rooms.get(roomId);
+    if (!room) {
+      return respond({
+        ok: false,
+        error: '존재하지 않는 방 코드입니다. 방장에게 링크나 코드를 확인해주세요.'
+      });
+    }
+    touchRoom(room);
+
     const cleanName = giftLogic.sanitizeName(payload.name);
     const cleanGender = giftLogic.sanitizeGender(payload.gender);
     const requestedPid = typeof payload.participantId === 'string' ? payload.participantId.trim() : '';
+    const providedToken = typeof payload.reconnectToken === 'string' ? payload.reconnectToken.trim() : '';
 
     // Leave previous room if socket switches rooms
     if (socket.data.roomId && socket.data.roomId !== room.id) {
       socket.leave(socket.data.roomId);
     }
 
-    let participant = requestedPid ? room.participants.get(requestedPid) : null;
-
-    // Reconnect by matching name if participant is offline
-    if (!participant && cleanName) {
-      for (const p of room.participants.values()) {
-        if (p.name === cleanName && !p.online) {
-          participant = p;
-          break;
-        }
+    const existing = requestedPid ? room.participants.get(requestedPid) : null;
+    if (existing) {
+      if (!providedToken || existing.reconnectToken !== providedToken) {
+        return respond({
+          ok: false,
+          error: '인증 토큰이 유효하지 않습니다. 다시 입장해주세요.',
+          clearSession: true
+        });
       }
-    }
-
-    if (participant) {
-      participant.online = true;
-      participant.socketId = socket.id;
+      existing.online = true;
+      existing.socketId = socket.id;
       if (room.phase === 'lobby') {
-        if (cleanName) participant.name = cleanName;
-        if (payload.gender) participant.gender = cleanGender;
+        if (cleanName) existing.name = cleanName;
+        if (payload.gender) existing.gender = cleanGender;
       }
       socket.join(room.id);
       socket.data.roomId = room.id;
-      socket.data.participantId = participant.id;
+      socket.data.participantId = existing.id;
       socket.data.isSpectator = false;
       reassignHostIfNeeded(room);
 
       const joinInfo = {
         ok: true,
         roomId: room.id,
-        participantId: participant.id,
+        participantId: existing.id,
+        reconnectToken: existing.reconnectToken,
         isSpectator: false
       };
       socket.emit('session:joined', joinInfo);
@@ -168,24 +313,26 @@ io.on('connection', (socket) => {
     }
 
     if (!cleanName) {
-      const err = { ok: false, error: '이름을 입력해주세요.' };
-      respond(err);
-      return;
+      return respond({ ok: false, error: '이름을 입력해주세요.' });
+    }
+
+    if (room.participants.size >= MAX_PARTICIPANTS_PER_ROOM) {
+      return respond({ ok: false, error: '방 최대 인원(30명)에 도달했습니다.' });
     }
 
     // Prevent duplicate active names in lobby
     for (const p of room.participants.values()) {
       if (p.name === cleanName) {
-        const err = { ok: false, error: '이미 사용 중인 이름입니다. 다른 이름을 입력해주세요.' };
-        respond(err);
-        return;
+        return respond({ ok: false, error: '이미 사용 중인 이름입니다. 다른 이름을 입력해주세요.' });
       }
     }
 
     const newId = crypto.randomUUID ? crypto.randomUUID() : crypto.randomBytes(12).toString('hex');
+    const reconnectToken = crypto.randomBytes(16).toString('hex');
     const count = room.participants.size;
-    participant = {
+    const participant = {
       id: newId,
+      reconnectToken,
       socketId: socket.id,
       name: cleanName,
       gender: cleanGender,
@@ -213,6 +360,7 @@ io.on('connection', (socket) => {
       ok: true,
       roomId: room.id,
       participantId: participant.id,
+      reconnectToken,
       isSpectator: false
     };
     socket.emit('session:joined', joinInfo);
@@ -220,12 +368,17 @@ io.on('connection', (socket) => {
     broadcastRoomState(room);
   });
 
-  socket.on('gift:upload', (payload = {}, ack) => {
+  socket.on('gift:upload', (payload, ack) => {
     const respond = typeof ack === 'function' ? ack : () => {};
+    if (!allowRate(socket, 'gift_upload', 5, 10000)) {
+      return respond({ ok: false, error: '사진 등록 요청이 너무 빠릅니다. 잠시 후 다시 시도해주세요.' });
+    }
+    if (!isPlainObject(payload)) return respond({ ok: false, error: '잘못된 요청입니다.' });
     const room = rooms.get(socket.data.roomId);
     const pid = socket.data.participantId;
     if (!room || !pid) return respond({ ok: false, error: '참여자 정보를 찾을 수 없습니다.' });
     if (room.phase !== 'lobby') return respond({ ok: false, error: '이미 선물뽑기가 시작되었습니다.' });
+    touchRoom(room);
 
     const participant = room.participants.get(pid);
     if (!participant) return respond({ ok: false, error: '참여자를 찾을 수 없습니다.' });
@@ -410,10 +563,13 @@ io.on('connection', (socket) => {
     broadcastRoomState(room);
   });
 
-  socket.on('reaction:send', (payload = {}) => {
+  socket.on('reaction:send', (payload) => {
+    if (!allowRate(socket, 'reaction', 3, 1000)) return;
+    if (!isPlainObject(payload)) return;
     const room = rooms.get(socket.data.roomId);
     const pid = socket.data.participantId;
     if (!room || !giftLogic.isAllowedEmoji(payload.emoji)) return;
+    touchRoom(room);
     const participant = pid ? room.participants.get(pid) : null;
     io.to(room.id).emit('reaction:burst', {
       emoji: payload.emoji,
