@@ -458,14 +458,28 @@
     els.rouletteImg.hidden = false;
 
     const totalItems = spinData.reelItems.length;
-    const duration = spinData.durationMs || 4500;
+    const duration = spinData.durationMs || 6200;
+
+    // Precompute exact landing timestamps for each frame so the reel spins
+    // very fast at the start, decelerates smoothly toward the end, and lands
+    // on the final winning photo right at `duration` (followed by ~0.7s pause).
+    const frameTimes = Array.from({ length: totalItems }, (_, i) => {
+      if (totalItems <= 1) return 0;
+      const u = i / (totalItems - 1);
+      return duration * (0.35 * u + 0.65 * Math.pow(u, 4.2));
+    });
 
     function tick() {
       const elapsed = Math.max(0, Date.now() - spinData.startedAt);
       const t = Math.min(1, elapsed / duration);
-      // Fast start, smooth dramatic deceleration near the end
-      const eased = 1 - Math.pow(1 - t, 3.6);
-      const idx = Math.min(totalItems - 1, Math.floor(eased * totalItems));
+
+      let idx = 0;
+      for (let i = totalItems - 1; i >= 0; i--) {
+        if (elapsed >= frameTimes[i]) {
+          idx = i;
+          break;
+        }
+      }
 
       if (idx !== lastReelIndex) {
         lastReelIndex = idx;
@@ -477,7 +491,7 @@
         window.Sound.playTick(t);
       }
 
-      if (t < 1) {
+      if (idx < totalItems - 1 && t < 1) {
         spinRafId = requestAnimationFrame(tick);
       } else {
         spinRafId = null;

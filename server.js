@@ -8,8 +8,8 @@ const giftLogic = require('./lib/giftLogic');
 
 const PORT = process.env.PORT || 3001;
 const WALK_TO_STAGE_MS = 1200;
-const SPIN_DURATION_MS = 4500;
-const SPIN_COMPLETE_BUFFER_MS = 4600;
+const SPIN_DURATION_MS = 6200;
+const SPIN_COMPLETE_BUFFER_MS = 6900;
 const DRAWER_DISCONNECT_GRACE_MS = 10000;
 const MAX_ROOMS = 200;
 const MAX_PARTICIPANTS_PER_ROOM = 30;
@@ -538,7 +538,7 @@ io.on('connection', (socket) => {
     const winner = giftLogic.selectValidGift(room, drawer.id);
     if (!winner) return respond({ ok: false, error: '뽑을 수 있는 선물이 없습니다.' });
 
-    const reelItems = giftLogic.buildReelSequence(room, drawer.id, winner.id, 30);
+    const reelItems = giftLogic.buildReelSequence(room, drawer.id, winner.id, 56);
     room.phase = 'spinning';
     room.currentSpin = {
       drawerId: drawer.id,
