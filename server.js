@@ -13,8 +13,9 @@ const SPIN_COMPLETE_BUFFER_MS = 4600;
 const DRAWER_DISCONNECT_GRACE_MS = 10000;
 const MAX_ROOMS = 200;
 const MAX_PARTICIPANTS_PER_ROOM = 30;
-const ROOM_CLEANUP_INTERVAL_MS = 10 * 60 * 1000;
-const ROOM_IDLE_TTL_MS = 3 * 60 * 60 * 1000;
+const ROOM_CLEANUP_INTERVAL_MS = 30 * 1000;
+const EMPTY_ROOM_TTL_MS = 3 * 60 * 1000;
+const HOST_OFFLINE_GRACE_MS = 2 * 60 * 1000;
 
 const app = express();
 app.disable('x-powered-by');
@@ -62,25 +63,53 @@ function touchRoom(room) {
 
 function createUniqueRoom(roomId) {
   const room = giftLogic.createRoom(roomId);
+  room.creatorId = null;
   room.lastActivityAt = Date.now();
+  room.emptySince = null;
   rooms.set(roomId, room);
   return room;
 }
 
+function updateRoomEmptyState(room) {
+  if (!room) return;
+  let anyOnline = false;
+  for (const p of room.participants.values()) {
+    if (p.online) {
+      anyOnline = true;
+      break;
+    }
+  }
+  if (anyOnline) {
+    room.emptySince = null;
+  } else if (!room.emptySince) {
+    room.emptySince = Date.now();
+  }
+}
+
+function closeRoom(room, message) {
+  if (!room) return;
+  clearRoomTimers(room);
+  const roomSockets = io.sockets.adapter.rooms.get(room.id);
+  if (roomSockets) {
+    for (const socketId of Array.from(roomSockets)) {
+      const clientSocket = io.sockets.sockets.get(socketId);
+      if (!clientSocket) continue;
+      clientSocket.emit('room:closed', { message: message || '방이 종료되었습니다.' });
+      clientSocket.leave(room.id);
+      clientSocket.data.roomId = null;
+      clientSocket.data.participantId = null;
+      clientSocket.data.isSpectator = false;
+    }
+  }
+  rooms.delete(room.id);
+}
+
 setInterval(() => {
   const now = Date.now();
-  for (const [id, room] of rooms.entries()) {
-    let anyOnline = false;
-    for (const p of room.participants.values()) {
-      if (p.online) {
-        anyOnline = true;
-        break;
-      }
-    }
-    const idleMs = now - (room.lastActivityAt || 0);
-    if (!anyOnline && idleMs > ROOM_IDLE_TTL_MS) {
-      clearRoomTimers(room);
-      rooms.delete(id);
+  for (const room of Array.from(rooms.values())) {
+    updateRoomEmptyState(room);
+    if (room.emptySince && now - room.emptySince >= EMPTY_ROOM_TTL_MS) {
+      closeRoom(room, '참여자가 없어 방이 자동으로 종료되었습니다.');
     }
   }
 }, ROOM_CLEANUP_INTERVAL_MS).unref();
@@ -207,7 +236,9 @@ io.on('connection', (socket) => {
     };
 
     room.participants.set(hostParticipant.id, hostParticipant);
+    room.creatorId = hostParticipant.id;
     room.hostId = hostParticipant.id;
+    updateRoomEmptyState(room);
 
     socket.join(room.id);
     socket.data.roomId = room.id;
@@ -278,7 +309,10 @@ io.on('connection', (socket) => {
       socket.data.roomId = room.id;
       socket.data.participantId = existing.id;
       socket.data.isSpectator = false;
-      reassignHostIfNeeded(room);
+      if (room.creatorId === existing.id) {
+        room.hostId = existing.id;
+      }
+      updateRoomEmptyState(room);
 
       const joinInfo = {
         ok: true,
@@ -347,9 +381,10 @@ io.on('connection', (socket) => {
     };
 
     room.participants.set(participant.id, participant);
-    if (!room.hostId) {
+    if (!room.hostId || !room.participants.has(room.hostId)) {
       room.hostId = participant.id;
     }
+    updateRoomEmptyState(room);
 
     socket.join(room.id);
     socket.data.roomId = room.id;
@@ -432,7 +467,19 @@ io.on('connection', (socket) => {
       targetSocket.data.participantId = null;
       targetSocket.data.roomId = null;
     }
+    updateRoomEmptyState(room);
     broadcastRoomState(room);
+  });
+
+  socket.on('room:close', (_payload, ack) => {
+    const respond = typeof ack === 'function' ? ack : () => {};
+    const room = rooms.get(socket.data.roomId);
+    const pid = socket.data.participantId;
+    if (!room || !pid || room.hostId !== pid) {
+      return respond({ ok: false, error: '방장만 방을 종료할 수 있습니다.' });
+    }
+    respond({ ok: true });
+    closeRoom(room, '방장이 방을 종료했습니다.');
   });
 
   socket.on('game:start', (_payload, ack) => {
@@ -603,8 +650,20 @@ io.on('connection', (socket) => {
     const participant = room.participants.get(pid);
     if (participant && participant.socketId === socket.id) {
       participant.online = false;
-      reassignHostIfNeeded(room);
+      updateRoomEmptyState(room);
       broadcastRoomState(room);
+
+      // Keep host stable during brief app switches (KakaoTalk / camera).
+      // Only reassign host if offline continuously for HOST_OFFLINE_GRACE_MS.
+      if (room.hostId === pid) {
+        scheduleRoomTimer(room, () => {
+          const target = room.participants.get(pid);
+          if (target && !target.online && room.hostId === pid) {
+            reassignHostIfNeeded(room);
+            broadcastRoomState(room);
+          }
+        }, HOST_OFFLINE_GRACE_MS);
+      }
 
       if (
         room.activeDrawerId === pid &&

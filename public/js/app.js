@@ -33,6 +33,7 @@
     roomCodeBadge: document.getElementById('room-code-badge'),
     playerCountBadge: document.getElementById('player-count-badge'),
     btnShareLink: document.getElementById('btn-share-link'),
+    btnCloseRoomTop: document.getElementById('btn-close-room-top'),
     btnMute: document.getElementById('btn-mute'),
     toastContainer: document.getElementById('toast-container'),
     reactionLayer: document.getElementById('reaction-layer'),
@@ -98,6 +99,7 @@
     // Finished
     finishedResultsList: document.getElementById('finished-results-list'),
     btnResetGame: document.getElementById('btn-reset-game'),
+    btnCloseRoomFinish: document.getElementById('btn-close-room-finish'),
     finishedGuestNote: document.getElementById('finished-guest-note'),
 
     // Share modal
@@ -607,6 +609,7 @@
     stopSpinAnimation();
     const isHost = state.hostId === myParticipantId;
     els.btnResetGame.hidden = !isHost;
+    els.btnCloseRoomFinish.hidden = !isHost;
     els.finishedGuestNote.hidden = isHost;
 
     els.finishedResultsList.innerHTML = state.drawOrder
@@ -662,10 +665,13 @@
 
     // If not yet joined (and not spectator), stay on join screen
     if (!myParticipantId && !isSpectator) {
+      els.btnCloseRoomTop.hidden = true;
       lastRenderedPhase = state.phase;
       showScreen('join');
       return;
     }
+
+    els.btnCloseRoomTop.hidden = !(myParticipantId && state.hostId === myParticipantId);
 
     if (state.phase === 'lobby') {
       stopSpinAnimation();
@@ -936,6 +942,21 @@
     });
   });
 
+  function requestCloseRoom() {
+    window.Sound.unlock();
+    window.Sound.playPop();
+    const ok = window.confirm(
+      '정말 방을 종료할까요?\n모든 참여자가 나가게 되며 현재 방 코드는 즉시 해제됩니다.'
+    );
+    if (!ok) return;
+    socket.emit('room:close', {}, (res) => {
+      if (res && !res.ok && res.error) showToast(res.error);
+    });
+  }
+
+  els.btnCloseRoomTop.addEventListener('click', requestCloseRoom);
+  els.btnCloseRoomFinish.addEventListener('click', requestCloseRoom);
+
   els.btnResetGame.addEventListener('click', () => {
     window.Sound.unlock();
     window.Sound.playPop();
@@ -999,6 +1020,30 @@
 
   socket.on('room:notice', ({ message }) => {
     if (message) showToast(message);
+  });
+
+  socket.on('room:closed', ({ message }) => {
+    stopSpinAnimation();
+    resetDrawStageUI();
+    resetLobbyGiftUI();
+    roomId = '';
+    myParticipantId = null;
+    reconnectToken = null;
+    isSpectator = false;
+    latestRoomState = null;
+    lastRenderedPhase = null;
+    els.btnCloseRoomTop.hidden = true;
+    els.roomCodeBadge.textContent = '대기 중';
+    els.playerCountBadge.textContent = '0명';
+    sessionStorage.removeItem(STORAGE_KEY);
+    const cleanUrl = new URL(window.location.href);
+    cleanUrl.searchParams.delete('room');
+    window.history.replaceState(null, '', cleanUrl.toString());
+    joinMode = 'create';
+    els.inputRoomCode.value = generateRandomRoomCode();
+    updateJoinModeUI();
+    showScreen('join');
+    showToast(message || '방이 종료되었습니다.');
   });
 
   socket.on('session:kicked', ({ message }) => {
