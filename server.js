@@ -538,12 +538,13 @@ io.on('connection', (socket) => {
     const winner = giftLogic.selectValidGift(room, drawer.id);
     if (!winner) return respond({ ok: false, error: '뽑을 수 있는 선물이 없습니다.' });
 
-    const reelItems = giftLogic.buildReelSequence(room, drawer.id, winner.id, 56);
+    const { reelPhotos, reelIndices } = giftLogic.buildReelSequence(room, drawer.id, winner.id, 56);
     room.phase = 'spinning';
     room.currentSpin = {
       drawerId: drawer.id,
       winnerGiftOwnerId: winner.id,
-      reelItems,
+      reelPhotos,
+      reelIndices,
       startedAt: Date.now(),
       durationMs: SPIN_DURATION_MS
     };

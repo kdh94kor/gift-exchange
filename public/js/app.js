@@ -170,7 +170,7 @@
         const img = new Image();
         img.onerror = () => reject(new Error('이미지 변환에 실패했습니다.'));
         img.onload = () => {
-          const maxDim = 640;
+          const maxDim = 512;
           let { width, height } = img;
           if (width > maxDim || height > maxDim) {
             if (width >= height) {
@@ -186,7 +186,7 @@
           canvas.height = height;
           const ctx = canvas.getContext('2d');
           ctx.drawImage(img, 0, 0, width, height);
-          const dataUrl = canvas.toDataURL('image/jpeg', 0.78);
+          const dataUrl = canvas.toDataURL('image/jpeg', 0.72);
           resolve(dataUrl);
         };
         img.src = reader.result;
@@ -447,7 +447,15 @@
   }
 
   function startRouletteAnimation(spinData) {
-    if (!spinData || !Array.isArray(spinData.reelItems) || spinData.reelItems.length === 0) return;
+    if (
+      !spinData ||
+      !Array.isArray(spinData.reelPhotos) ||
+      !Array.isArray(spinData.reelIndices) ||
+      spinData.reelPhotos.length === 0 ||
+      spinData.reelIndices.length === 0
+    ) {
+      return;
+    }
     if (activeSpinStartedAt === spinData.startedAt) return;
 
     stopSpinAnimation();
@@ -457,7 +465,7 @@
     els.rouletteCover.hidden = true;
     els.rouletteImg.hidden = false;
 
-    const totalItems = spinData.reelItems.length;
+    const totalItems = spinData.reelIndices.length;
     const duration = spinData.durationMs || 6200;
 
     // Precompute exact landing timestamps for each frame so the reel spins
@@ -483,8 +491,11 @@
 
       if (idx !== lastReelIndex) {
         lastReelIndex = idx;
-        const item = spinData.reelItems[idx];
-        els.rouletteImg.src = item.photo;
+        const photoIdx = spinData.reelIndices[idx];
+        const photo = spinData.reelPhotos[photoIdx];
+        if (photo) {
+          els.rouletteImg.src = photo;
+        }
         els.rouletteImg.classList.remove('tick-pop');
         void els.rouletteImg.offsetWidth;
         els.rouletteImg.classList.add('tick-pop');
