@@ -258,6 +258,36 @@
     requestAnimationFrame(step);
   }
 
+  const MAX_FLOATING_ELEMENTS = 25;
+
+  function trimFloatingLayer() {
+    while (els.reactionLayer.children.length >= MAX_FLOATING_ELEMENTS) {
+      els.reactionLayer.firstElementChild.remove();
+    }
+  }
+
+  function appendFloatingElement(el, fallbackMs) {
+    trimFloatingLayer();
+    let cleaned = false;
+    const cleanup = () => {
+      if (cleaned) return;
+      cleaned = true;
+      el.remove();
+    };
+    el.addEventListener('animationend', cleanup, { once: true });
+    setTimeout(cleanup, fallbackMs);
+    els.reactionLayer.appendChild(el);
+  }
+
+  function wrapTextByChars(text, maxPerLine = 7) {
+    const chars = Array.from(String(text));
+    const lines = [];
+    for (let i = 0; i < chars.length; i += maxPerLine) {
+      lines.push(chars.slice(i, i + maxPerLine).join(''));
+    }
+    return lines.join('\n');
+  }
+
   function spawnFloatingReaction(emoji, senderName) {
     const el = document.createElement('div');
     el.className = 'floating-reaction';
@@ -266,8 +296,19 @@
       <span class="emoji">${emoji}</span>
       <span class="sender">${escapeHtml(senderName)}</span>
     `;
-    els.reactionLayer.appendChild(el);
-    setTimeout(() => el.remove(), 2200);
+    appendFloatingElement(el, 2300);
+  }
+
+  function spawnFloatingChat(message, senderName) {
+    const wrapped = wrapTextByChars(message, 7);
+    const el = document.createElement('div');
+    el.className = 'floating-chat';
+    el.style.left = `${10 + Math.random() * 58}%`;
+    el.innerHTML = `
+      <div class="chat-bubble">${escapeHtml(wrapped)}</div>
+      <span class="sender">${escapeHtml(senderName)}</span>
+    `;
+    appendFloatingElement(el, 3400);
   }
 
   function escapeHtml(str) {
@@ -351,7 +392,7 @@
           ? `아직 촬영 중: ${pendingNames} (오프라인 인원은 ✕ 버튼으로 내보낼 수 있어요)`
           : `아직 촬영 중: ${pendingNames}`;
       } else {
-        els.startHintText.textContent = '모두 촬영 완료! 원형 테이블로 모일 수 있어요 🎉';
+        els.startHintText.textContent = '모두 촬영 완료! 바로 교환식으로 이동할 수 있어요 🎉';
       }
     }
   }
@@ -998,6 +1039,32 @@
     });
   });
 
+  let lastChatSentAt = 0;
+  document.querySelectorAll('[data-chat-bar]').forEach((bar) => {
+    const input = bar.querySelector('.chat-input');
+    const sendBtn = bar.querySelector('.btn-chat-send');
+    if (!input || !sendBtn) return;
+
+    const sendChat = () => {
+      const message = input.value.trim();
+      if (!message) return;
+      const now = Date.now();
+      if (now - lastChatSentAt < 500) return;
+      lastChatSentAt = now;
+      window.Sound.unlock();
+      socket.emit('chat:send', { message });
+      input.value = '';
+    };
+
+    sendBtn.addEventListener('click', sendChat);
+    input.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && !e.isComposing) {
+        e.preventDefault();
+        sendChat();
+      }
+    });
+  });
+
   // Share modal
   els.btnShareLink.addEventListener('click', () => {
     els.inputShareUrl.value = window.location.href;
@@ -1041,6 +1108,10 @@
 
   socket.on('reaction:burst', ({ emoji, senderName }) => {
     spawnFloatingReaction(emoji, senderName);
+  });
+
+  socket.on('chat:burst', ({ message, senderName }) => {
+    if (message) spawnFloatingChat(message, senderName);
   });
 
   socket.on('room:notice', ({ message }) => {

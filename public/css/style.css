@@ -126,6 +126,58 @@ body {
   }
 }
 
+.floating-chat {
+  position: absolute;
+  bottom: 92px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  animation: floatUpChat 3.2s ease-out forwards;
+}
+
+.floating-chat .chat-bubble {
+  background: rgba(255, 248, 235, 0.96);
+  color: #24130b;
+  border: 2px solid var(--gold);
+  border-radius: 16px;
+  padding: 6px 11px;
+  font-size: 0.88rem;
+  font-weight: 800;
+  line-height: 1.35;
+  text-align: center;
+  white-space: pre-line;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.38);
+}
+
+.floating-chat .sender {
+  font-size: 0.72rem;
+  font-weight: 700;
+  background: rgba(0, 0, 0, 0.68);
+  color: var(--gold);
+  padding: 2px 8px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+@keyframes floatUpChat {
+  0% {
+    transform: translateY(0) scale(0.75);
+    opacity: 0;
+  }
+  12% {
+    transform: translateY(-24px) scale(1);
+    opacity: 1;
+  }
+  80% {
+    opacity: 1;
+  }
+  100% {
+    transform: translateY(-290px) scale(0.96);
+    opacity: 0;
+  }
+}
+
 /* Toast */
 #toast-container {
   position: fixed;
@@ -907,6 +959,35 @@ input[type='text']:focus {
 
 .emoji-btn:active {
   transform: scale(0.88);
+}
+
+.chat-input-bar {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.chat-input-bar .chat-input {
+  flex: 1;
+  padding: 10px 13px;
+  font-size: 0.92rem;
+  border-radius: 14px;
+}
+
+.btn-chat-send {
+  flex-shrink: 0;
+  border: none;
+  border-radius: 14px;
+  padding: 10px 16px;
+  background: linear-gradient(135deg, var(--gold) 0%, var(--gold-deep) 100%);
+  color: #24130b;
+  font-size: 0.9rem;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.btn-chat-send:active {
+  transform: scale(0.95);
 }
 
 /* Draw Stage Screen */

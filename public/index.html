@@ -145,7 +145,7 @@
       <div id="host-lobby-controls" class="card host-card" hidden>
         <label class="toggle-row">
           <input id="chk-auto-start" type="checkbox" />
-          <span>모두 촬영 완료되면 자동으로 원형 테이블 시작</span>
+          <span>모두 촬영 완료되면 바로 교환식으로 이동!</span>
         </label>
         <button id="btn-start-game" class="btn btn-gold btn-lg" type="button" disabled>
           🎄 선물뽑기 시작하기!
@@ -202,6 +202,16 @@
           <button type="button" class="emoji-btn" data-emoji="🎁">🎁</button>
           <button type="button" class="emoji-btn" data-emoji="😂">😂</button>
           <button type="button" class="emoji-btn" data-emoji="❤️">❤️</button>
+        </div>
+        <div class="chat-input-bar" data-chat-bar>
+          <input
+            type="text"
+            class="chat-input"
+            maxlength="28"
+            placeholder="응원 채팅 입력 (최대 28자)"
+            autocomplete="off"
+          />
+          <button type="button" class="btn-chat-send">전송</button>
         </div>
       </div>
     </section>
@@ -270,6 +280,16 @@
           <button type="button" class="emoji-btn" data-emoji="🎁">🎁</button>
           <button type="button" class="emoji-btn" data-emoji="😂">😂</button>
           <button type="button" class="emoji-btn" data-emoji="❤️">❤️</button>
+        </div>
+        <div class="chat-input-bar" data-chat-bar>
+          <input
+            type="text"
+            class="chat-input"
+            maxlength="28"
+            placeholder="응원 채팅 입력 (최대 28자)"
+            autocomplete="off"
+          />
+          <button type="button" class="btn-chat-send">전송</button>
         </div>
       </div>
     </section>

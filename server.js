@@ -57,6 +57,19 @@ function allowRate(socket, key, maxCount, windowMs) {
   return true;
 }
 
+function allowRoomRate(room, key, maxCount, windowMs) {
+  if (!room._rates) room._rates = new Map();
+  const now = Date.now();
+  const timestamps = (room._rates.get(key) || []).filter((ts) => now - ts < windowMs);
+  if (timestamps.length >= maxCount) {
+    room._rates.set(key, timestamps);
+    return false;
+  }
+  timestamps.push(now);
+  room._rates.set(key, timestamps);
+  return true;
+}
+
 function touchRoom(room) {
   if (room) room.lastActivityAt = Date.now();
 }
@@ -617,10 +630,29 @@ io.on('connection', (socket) => {
     const room = rooms.get(socket.data.roomId);
     const pid = socket.data.participantId;
     if (!room || !giftLogic.isAllowedEmoji(payload.emoji)) return;
+    if (!allowRoomRate(room, 'reaction_global', 20, 1000)) return;
     touchRoom(room);
     const participant = pid ? room.participants.get(pid) : null;
     io.to(room.id).emit('reaction:burst', {
       emoji: payload.emoji,
+      senderName: participant ? participant.name : '구경꾼'
+    });
+  });
+
+  socket.on('chat:send', (payload) => {
+    if (!allowRate(socket, 'chat', 2, 2000)) return;
+    if (!isPlainObject(payload)) return;
+    const room = rooms.get(socket.data.roomId);
+    const pid = socket.data.participantId;
+    if (!room) return;
+    const cleanMessage = giftLogic.sanitizeChatMessage(payload.message);
+    if (!cleanMessage) return;
+    if (!allowRoomRate(room, 'chat_global', 10, 1000)) return;
+    touchRoom(room);
+    const participant = pid ? room.participants.get(pid) : null;
+    // Broadcast statelessly without storing chat history in server RAM
+    io.to(room.id).emit('chat:burst', {
+      message: cleanMessage,
       senderName: participant ? participant.name : '구경꾼'
     });
   });
